@@ -1,0 +1,71 @@
+✅ Create a complete full-stack website named QutbiDownloader that allows users to download videos and audios in different quality formats from all popular social media platforms, including YouTube, Facebook, Instagram, TikTok, X (Twitter), Vimeo, Dailymotion, SnackVideo, Likee, etc.
+
+🧱 Frontend Requirements (User Interface)
+Design a modern, clean, and responsive UI using HTML/CSS/JavaScript (or React if needed).
+
+The homepage should:
+
+Display a dropdown or grid of all supported platforms (with icons).
+
+Show an input field where user pastes the video URL.
+
+On clicking "Fetch", show two sections:
+
+🎵 Audio Download Options (with formats and quality like 128kbps, 256kbps, MP3)
+
+📹 Video Download Options (144p to 1080p+, MP4, file size info)
+
+Each option should have a Download button.
+
+Handle errors: no internet, invalid URL, unsupported site, etc.
+
+Display a loader or progress bar while processing the URL.
+
+Add pages: FAQ, Terms, Privacy, and Contact.
+
+⚙️ Backend Requirements
+Build backend in Python Flask or Node.js.
+
+Use yt-dlp (yt-dlp.com) to fetch media metadata and download URLs.
+
+Backend receives a POST request with video URL and desired platform.
+
+Process video using yt-dlp to extract:
+
+Audio options with file size and bitrate
+
+Video options with resolution, format, and size
+
+Return JSON with download links to frontend.
+
+Optional: cache results to improve performance.
+
+🔐 Security & Stability
+Sanitize URL input to prevent injection.
+
+Limit number of requests per IP (rate limiting).
+
+Avoid illegal downloads (option to block YouTube if needed).
+
+Add logging for server errors.
+
+🚀 Deployment
+Frontend: host on Vercel, Netlify, or GitHub Pages
+
+Backend: host on Render, Replit, or Railway
+
+Connect backend to frontend using a secure endpoint (/api/fetch)
+
+Add CORS support so frontend can call backend
+
+💡 Bonus Features (Optional)
+Dark mode toggle 🌙
+
+Clipboard button to paste copied link automatically
+
+QR code for downloaded file
+
+History of downloads (locally stored)
+
+Progressive Web App (PWA) support for Android install
+
