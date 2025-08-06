@@ -30,6 +30,13 @@ async function fetchMediaInfo(url: string): Promise<any> {
       '--no-playlist',
       '--format-sort', 'res,ext:mp4:m4a',
       '--no-check-certificate',
+      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      '--add-header', 'Accept-Language:en-US,en;q=0.9',
+      '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      '--extractor-retries', '3',
+      '--retry-sleep', '1',
+      '--sleep-interval', '1',
+      '--max-sleep-interval', '5',
       sanitizedUrl
     ]);
 
@@ -232,6 +239,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         '--dump-json',
         '--no-warnings',
         '--no-playlist',
+        '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        '--add-header', 'Accept-Language:en-US,en;q=0.9',
+        '--extractor-retries', '3',
+        '--retry-sleep', '1',
         sanitizedUrl
       ]);
 
@@ -252,6 +263,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
               '--get-url',
               '--format', formatId,
               '--no-warnings',
+              '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              '--add-header', 'Accept-Language:en-US,en;q=0.9',
+              '--extractor-retries', '3',
+              '--retry-sleep', '1',
               sanitizedUrl
             ]);
 
