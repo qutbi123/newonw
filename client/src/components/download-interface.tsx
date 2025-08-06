@@ -81,9 +81,19 @@ export function DownloadInterface() {
   };
 
   const handleDownload = (format: Format) => {
-    // In a real implementation, this would trigger a download
-    // For now, we'll just open the URL in a new tab
-    window.open(format.url, '_blank');
+    if (!mediaInfo) return;
+    
+    // Create download URL that goes through our backend
+    const downloadUrl = `/api/download/${format.format_id}?url=${encodeURIComponent(url)}`;
+    
+    // Create a temporary link element to trigger download
+    const link = document.createElement('a');
+    link.href = downloadUrl;
+    link.download = `${mediaInfo.title}.${format.ext}`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    
     toast({
       title: "Download Started",
       description: `Download started for ${format.quality} format.`,

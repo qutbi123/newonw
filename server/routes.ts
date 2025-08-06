@@ -28,6 +28,8 @@ async function fetchMediaInfo(url: string): Promise<any> {
       '--dump-json',
       '--no-warnings',
       '--no-playlist',
+      '--format-sort', 'res,ext:mp4:m4a',
+      '--no-check-certificate',
       sanitizedUrl
     ]);
 
@@ -69,33 +71,44 @@ async function fetchMediaInfo(url: string): Promise<any> {
 
 function processFormats(formats: any[]): any[] {
   return formats
-    .filter(format => format.url && (format.vcodec !== 'none' || format.acodec !== 'none'))
+    .filter(format => {
+      // Keep formats that have a URL and either video or audio codec
+      return format.url && (
+        (format.vcodec && format.vcodec !== 'none') || 
+        (format.acodec && format.acodec !== 'none')
+      );
+    })
     .map(format => ({
       format_id: format.format_id,
       ext: format.ext,
-      quality: format.format_note || format.quality || 'Unknown',
+      quality: format.format_note || format.quality || `${format.height || format.abr || 'Unknown'}`,
       filesize: format.filesize,
       vcodec: format.vcodec === 'none' ? undefined : format.vcodec,
       acodec: format.acodec === 'none' ? undefined : format.acodec,
       fps: format.fps,
-      tbr: format.tbr,
+      tbr: format.tbr || format.abr,
       url: format.url,
+      height: format.height,
+      width: format.width,
+      abr: format.abr,
     }))
     .sort((a, b) => {
-      // Sort video formats by quality
-      if (a.vcodec && b.vcodec) {
-        const qualityOrder = ['2160p', '1440p', '1080p', '720p', '480p', '360p', '240p', '144p'];
-        const aIndex = qualityOrder.findIndex(q => a.quality.includes(q));
-        const bIndex = qualityOrder.findIndex(q => b.quality.includes(q));
-        if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex;
+      // Separate video and audio formats
+      const aIsVideo = a.vcodec && a.vcodec !== 'none';
+      const bIsVideo = b.vcodec && b.vcodec !== 'none';
+      
+      if (aIsVideo && bIsVideo) {
+        // Sort video formats by height (resolution)
+        return (b.height || 0) - (a.height || 0);
       }
       
-      // Sort audio formats by bitrate
-      if (a.acodec && b.acodec && !a.vcodec && !b.vcodec) {
-        return (b.tbr || 0) - (a.tbr || 0);
+      if (!aIsVideo && !bIsVideo) {
+        // Sort audio formats by bitrate
+        return (b.tbr || b.abr || 0) - (a.tbr || a.abr || 0);
       }
       
-      return 0;
+      // Video formats come first
+      return aIsVideo ? -1 : 1;
     });
 }
 
@@ -199,6 +212,68 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: false,
         error: errorMessage,
       } as DownloadResponse);
+    }
+  });
+
+  // Download endpoint that proxies the video/audio stream
+  app.get("/api/download/:formatId", async (req: Request, res: Response) => {
+    try {
+      const { formatId } = req.params;
+      const { url: videoUrl } = req.query;
+
+      if (!videoUrl || typeof videoUrl !== 'string') {
+        return res.status(400).json({ error: "Video URL is required" });
+      }
+
+      const sanitizedUrl = sanitizeUrl(videoUrl);
+      
+      // Get the direct download URL for the specific format
+      const ytdlp = spawn('yt-dlp', [
+        '--get-url',
+        '--format', formatId,
+        '--no-warnings',
+        sanitizedUrl
+      ]);
+
+      let directUrl = '';
+      let error = '';
+
+      ytdlp.stdout.on('data', (chunk) => {
+        directUrl += chunk.toString();
+      });
+
+      ytdlp.stderr.on('data', (chunk) => {
+        error += chunk.toString();
+      });
+
+      ytdlp.on('close', async (code) => {
+        if (code === 0 && directUrl.trim()) {
+          try {
+            // Fetch and stream the content
+            const fetch = (await import('node-fetch')).default;
+            const response = await fetch(directUrl.trim());
+            
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+
+            // Set appropriate headers
+            res.setHeader('Content-Type', response.headers.get('content-type') || 'application/octet-stream');
+            res.setHeader('Content-Disposition', `attachment; filename="download.${formatId}"`);
+            
+            // Stream the content
+            response.body?.pipe(res);
+          } catch (fetchError) {
+            res.status(500).json({ error: "Failed to fetch media content" });
+          }
+        } else {
+          res.status(400).json({ error: error || "Failed to get download URL" });
+        }
+      });
+
+    } catch (error) {
+      console.error("Download error:", error);
+      res.status(500).json({ error: "Internal server error" });
     }
   });
 

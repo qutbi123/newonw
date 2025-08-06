@@ -15,6 +15,9 @@ export const formatSchema = z.object({
   fps: z.number().optional(),
   tbr: z.number().optional(),
   url: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
+  abr: z.number().optional(),
 });
 
 export const mediaInfoSchema = z.object({
