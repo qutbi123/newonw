@@ -215,7 +215,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Download endpoint that uses yt-dlp to get direct download URL
+  // Download endpoint that proxies the video stream to avoid CORS issues
   app.get("/api/download/:formatId", async (req: Request, res: Response) => {
     try {
       const { formatId } = req.params;
@@ -227,48 +227,100 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const sanitizedUrl = sanitizeUrl(videoUrl);
       
-      // Get the direct download URL for the specific format
-      const ytdlp = spawn('yt-dlp', [
-        '--get-url',
-        '--format', formatId,
+      // Get media info first to get title for filename
+      const infoProcess = spawn('yt-dlp', [
+        '--dump-json',
         '--no-warnings',
+        '--no-playlist',
         sanitizedUrl
       ]);
 
-      let directUrl = '';
-      let error = '';
-
-      ytdlp.stdout.on('data', (chunk) => {
-        directUrl += chunk.toString();
+      let infoData = '';
+      infoProcess.stdout.on('data', (chunk) => {
+        infoData += chunk.toString();
       });
 
-      ytdlp.stderr.on('data', (chunk) => {
-        error += chunk.toString();
-      });
+      infoProcess.on('close', (code) => {
+        if (code === 0) {
+          try {
+            const info = JSON.parse(infoData);
+            const title = info.title || 'download';
+            const ext = info.formats?.find((f: any) => f.format_id === formatId)?.ext || 'mp4';
+            
+            // Now get the direct download URL
+            const ytdlp = spawn('yt-dlp', [
+              '--get-url',
+              '--format', formatId,
+              '--no-warnings',
+              sanitizedUrl
+            ]);
 
-      ytdlp.on('close', async (code) => {
-        if (code === 0 && directUrl.trim()) {
-          // Return the direct URL instead of trying to proxy
-          res.json({ 
-            success: true, 
-            downloadUrl: directUrl.trim(),
-            message: "Download URL generated successfully" 
-          });
+            let directUrl = '';
+            let error = '';
+
+            ytdlp.stdout.on('data', (chunk) => {
+              directUrl += chunk.toString();
+            });
+
+            ytdlp.stderr.on('data', (chunk) => {
+              error += chunk.toString();
+            });
+
+            ytdlp.on('close', async (urlCode) => {
+              if (urlCode === 0 && directUrl.trim()) {
+                try {
+                  // Fetch and stream the content
+                  const fetch = (await import('node-fetch')).default;
+                  const response = await fetch(directUrl.trim(), {
+                    headers: {
+                      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+                    }
+                  });
+
+                  if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                  }
+
+                  // Set headers for download
+                  const filename = `${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}.${ext}`;
+                  res.setHeader('Content-Type', 'application/octet-stream');
+                  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+                  res.setHeader('Cache-Control', 'no-cache');
+                  
+                  if (response.headers.get('content-length')) {
+                    res.setHeader('Content-Length', response.headers.get('content-length')!);
+                  }
+
+                  // Stream the response
+                  response.body?.pipe(res);
+                } catch (streamError) {
+                  console.error('Streaming error:', streamError);
+                  res.status(500).json({ 
+                    success: false, 
+                    error: "Failed to stream content" 
+                  });
+                }
+              } else {
+                console.error('yt-dlp URL fetch failed:', error);
+                res.status(400).json({ 
+                  success: false, 
+                  error: error || "Failed to get download URL" 
+                });
+              }
+            });
+          } catch (parseError) {
+            console.error('JSON parse error:', parseError);
+            res.status(500).json({ 
+              success: false, 
+              error: "Failed to parse media info" 
+            });
+          }
         } else {
-          console.error('yt-dlp failed:', error);
           res.status(400).json({ 
             success: false, 
-            error: error || "Failed to get download URL" 
+            error: "Failed to get media info" 
           });
         }
-      });
-
-      ytdlp.on('error', (err) => {
-        console.error('yt-dlp spawn error:', err);
-        res.status(500).json({ 
-          success: false, 
-          error: `yt-dlp error: ${err.message}` 
-        });
       });
 
     } catch (error) {

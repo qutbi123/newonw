@@ -80,38 +80,19 @@ export function DownloadInterface() {
     setMediaInfo(null);
   };
 
-  const handleDownload = async (format: Format) => {
+  const handleDownload = (format: Format) => {
     if (!mediaInfo) return;
     
-    try {
-      // Get the download URL from our backend
-      const response = await fetch(`/api/download/${format.format_id}?url=${encodeURIComponent(url)}`);
-      const data = await response.json();
-      
-      if (data.success && data.downloadUrl) {
-        // Create a temporary link element to trigger download
-        const link = document.createElement('a');
-        link.href = data.downloadUrl;
-        link.download = `${mediaInfo.title}.${format.ext}`;
-        link.target = '_blank';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        
-        toast({
-          title: "Download Started",
-          description: `Download started for ${format.quality} format.`,
-        });
-      } else {
-        throw new Error(data.error || 'Failed to get download URL');
-      }
-    } catch (error) {
-      toast({
-        title: "Download Failed",
-        description: error instanceof Error ? error.message : "Failed to start download",
-        variant: "destructive",
-      });
-    }
+    // Create download URL that streams through our backend
+    const downloadUrl = `/api/download/${format.format_id}?url=${encodeURIComponent(url)}`;
+    
+    // Open in new tab to trigger download
+    window.open(downloadUrl, '_blank');
+    
+    toast({
+      title: "Download Started",
+      description: `Download started for ${format.quality} format.`,
+    });
   };
 
   const formatFileSize = (bytes?: number) => {
