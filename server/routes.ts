@@ -215,7 +215,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Download endpoint that proxies the video/audio stream
+  // Download endpoint that uses yt-dlp to get direct download URL
   app.get("/api/download/:formatId", async (req: Request, res: Response) => {
     try {
       const { formatId } = req.params;
@@ -248,32 +248,35 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       ytdlp.on('close', async (code) => {
         if (code === 0 && directUrl.trim()) {
-          try {
-            // Fetch and stream the content
-            const fetch = (await import('node-fetch')).default;
-            const response = await fetch(directUrl.trim());
-            
-            if (!response.ok) {
-              throw new Error(`HTTP ${response.status}`);
-            }
-
-            // Set appropriate headers
-            res.setHeader('Content-Type', response.headers.get('content-type') || 'application/octet-stream');
-            res.setHeader('Content-Disposition', `attachment; filename="download.${formatId}"`);
-            
-            // Stream the content
-            response.body?.pipe(res);
-          } catch (fetchError) {
-            res.status(500).json({ error: "Failed to fetch media content" });
-          }
+          // Return the direct URL instead of trying to proxy
+          res.json({ 
+            success: true, 
+            downloadUrl: directUrl.trim(),
+            message: "Download URL generated successfully" 
+          });
         } else {
-          res.status(400).json({ error: error || "Failed to get download URL" });
+          console.error('yt-dlp failed:', error);
+          res.status(400).json({ 
+            success: false, 
+            error: error || "Failed to get download URL" 
+          });
         }
+      });
+
+      ytdlp.on('error', (err) => {
+        console.error('yt-dlp spawn error:', err);
+        res.status(500).json({ 
+          success: false, 
+          error: `yt-dlp error: ${err.message}` 
+        });
       });
 
     } catch (error) {
       console.error("Download error:", error);
-      res.status(500).json({ error: "Internal server error" });
+      res.status(500).json({ 
+        success: false, 
+        error: "Internal server error" 
+      });
     }
   });
 
