@@ -57,6 +57,27 @@ async function fetchMediaInfo(url: string): Promise<any> {
   for (const urlVariant of urlVariants) {
     try {
       const result = await tryMultipleExtractionMethods(urlVariant);
+      
+      // Enhance the result with better format information
+      if (result && result.formats) {
+        result.formats = processFormats(result.formats);
+        
+        // Add format statistics for user info
+        const stats = {
+          total_formats: result.formats.length,
+          video_audio_formats: result.formats.filter((f: any) => f.format_type === 'video+audio').length,
+          audio_only_formats: result.formats.filter((f: any) => f.format_type === 'audio-only').length,
+          video_only_formats: result.formats.filter((f: any) => f.format_type === 'video-only').length
+        };
+        result.format_stats = stats;
+        
+        // Recommend best format (highest quality video+audio)
+        const bestCombined = result.formats.find((f: any) => f.format_type === 'video+audio');
+        if (bestCombined) {
+          result.recommended_format = bestCombined.format_id;
+        }
+      }
+      
       return result;
     } catch (error) {
       console.log(`URL variant ${urlVariant} failed:`, error instanceof Error ? error.message : 'Unknown error');
@@ -70,12 +91,13 @@ async function tryMultipleExtractionMethods(url: string): Promise<any> {
   const session = generateRandomSession();
   
   const configs = [
-    // Method 1: Aggressive bypass with randomized session
+    // Method 1: Aggressive bypass with randomized session (prioritize combined formats)
     [
       '--dump-json',
       '--no-warnings',
       '--no-playlist',
       '--no-check-certificate',
+      '--format-sort', '+hasaud,+hasvid,res,ext:mp4:m4a',
       '--user-agent', session.userAgent,
       '--add-header', 'Accept-Language:en-US,en;q=0.9,es;q=0.8',
       '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
@@ -308,7 +330,7 @@ async function tryDirectUrlExtraction(config: string[]): Promise<string> {
 }
 
 function processFormats(formats: any[]): any[] {
-  return formats
+  const validFormats = formats
     .filter(format => {
       // Keep formats that have a URL and either video or audio codec
       return format.url && (
@@ -316,38 +338,56 @@ function processFormats(formats: any[]): any[] {
         (format.acodec && format.acodec !== 'none')
       );
     })
-    .map(format => ({
-      format_id: format.format_id,
-      ext: format.ext,
-      quality: format.format_note || format.quality || `${format.height || format.abr || 'Unknown'}`,
-      filesize: format.filesize,
-      vcodec: format.vcodec === 'none' ? undefined : format.vcodec,
-      acodec: format.acodec === 'none' ? undefined : format.acodec,
-      fps: format.fps,
-      tbr: format.tbr || format.abr,
-      url: format.url,
-      height: format.height,
-      width: format.width,
-      abr: format.abr,
-    }))
-    .sort((a, b) => {
-      // Separate video and audio formats
-      const aIsVideo = a.vcodec && a.vcodec !== 'none';
-      const bIsVideo = b.vcodec && b.vcodec !== 'none';
+    .map(format => {
+      const hasVideo = format.vcodec && format.vcodec !== 'none';
+      const hasAudio = format.acodec && format.acodec !== 'none';
       
-      if (aIsVideo && bIsVideo) {
-        // Sort video formats by height (resolution)
-        return (b.height || 0) - (a.height || 0);
+      let formatType = 'unknown';
+      let displayQuality = '';
+      
+      if (hasVideo && hasAudio) {
+        formatType = 'video+audio';
+        displayQuality = `${format.height || 'Unknown'}p (with audio)`;
+      } else if (hasVideo && !hasAudio) {
+        formatType = 'video-only';
+        displayQuality = `${format.height || 'Unknown'}p (video only)`;
+      } else if (!hasVideo && hasAudio) {
+        formatType = 'audio-only';
+        displayQuality = `${format.abr || format.tbr || 'Unknown'}kbps audio`;
       }
       
-      if (!aIsVideo && !bIsVideo) {
-        // Sort audio formats by bitrate
-        return (b.tbr || b.abr || 0) - (a.tbr || a.abr || 0);
-      }
-      
-      // Video formats come first
-      return aIsVideo ? -1 : 1;
+      return {
+        format_id: format.format_id,
+        ext: format.ext,
+        quality: displayQuality,
+        format_note: format.format_note,
+        filesize: format.filesize,
+        vcodec: hasVideo ? format.vcodec : undefined,
+        acodec: hasAudio ? format.acodec : undefined,
+        fps: format.fps,
+        tbr: format.tbr || format.abr,
+        url: format.url,
+        height: format.height,
+        width: format.width,
+        abr: format.abr,
+        format_type: formatType,
+        has_video: hasVideo,
+        has_audio: hasAudio
+      };
     });
+  
+  // Prioritize formats with both video and audio
+  const combinedFormats = validFormats.filter(f => f.format_type === 'video+audio');
+  const videoOnlyFormats = validFormats.filter(f => f.format_type === 'video-only');
+  const audioOnlyFormats = validFormats.filter(f => f.format_type === 'audio-only');
+  
+  // Sort each category
+  combinedFormats.sort((a, b) => (b.height || 0) - (a.height || 0));
+  videoOnlyFormats.sort((a, b) => (b.height || 0) - (a.height || 0));
+  audioOnlyFormats.sort((a, b) => (b.tbr || b.abr || 0) - (a.tbr || a.abr || 0));
+  
+  // Return combined formats first (preferred), then audio-only, then video-only
+  return [...combinedFormats, ...audioOnlyFormats, ...videoOnlyFormats];
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -408,19 +448,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Fetch media info using yt-dlp
-      const rawInfo = await fetchMediaInfo(url);
-      
-      const mediaInfo = {
-        id: rawInfo.id,
-        title: rawInfo.title,
-        uploader: rawInfo.uploader,
-        duration: rawInfo.duration,
-        thumbnail: rawInfo.thumbnail,
-        description: rawInfo.description,
-        upload_date: rawInfo.upload_date,
-        view_count: rawInfo.view_count,
-        formats: processFormats(rawInfo.formats || []),
-      };
+      const mediaInfo = await fetchMediaInfo(url);
 
       // Cache the result
       await storage.cacheMediaInfo(url, mediaInfo);

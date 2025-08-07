@@ -103,15 +103,30 @@ export function DownloadInterface() {
   };
 
   const getQualityBadgeColor = (quality: string) => {
+    if (quality.includes("with audio")) return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
+    if (quality.includes("video only")) return "bg-orange-100 text-orange-800 dark:bg-orange-900 dark:text-orange-200";
+    if (quality.includes("audio")) return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
     if (quality.includes("1080") || quality.includes("2160")) return "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200";
     if (quality.includes("720")) return "bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200";
     if (quality.includes("480")) return "bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200";
-    if (quality.includes("320") || quality.includes("256")) return "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200";
     return "bg-gray-100 text-gray-800 dark:bg-gray-900 dark:text-gray-200";
   };
 
-  const videoFormats = mediaInfo?.formats.filter(f => f.vcodec && f.vcodec !== 'none') || [];
-  const audioFormats = mediaInfo?.formats.filter(f => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none')) || [];
+  const getFormatTypeIcon = (format: any) => {
+    if (format.format_type === 'video+audio') return '🎬';
+    if (format.format_type === 'audio-only') return '🎵';
+    if (format.format_type === 'video-only') return '📹';
+    return '📁';
+  };
+
+  // Group formats by type - prioritize video+audio formats
+  const videoAudioFormats = mediaInfo?.formats.filter((f: any) => f.format_type === 'video+audio') || [];
+  const videoOnlyFormats = mediaInfo?.formats.filter((f: any) => f.format_type === 'video-only') || [];
+  const audioOnlyFormats = mediaInfo?.formats.filter((f: any) => f.format_type === 'audio-only') || [];
+  
+  // For backward compatibility with existing tabs - prioritize combined formats
+  const videoFormats = [...videoAudioFormats, ...videoOnlyFormats];
+  const audioFormats = audioOnlyFormats;
 
   return (
     <div className="max-w-4xl mx-auto space-y-8">
