@@ -20,63 +20,144 @@ function sanitizeUrl(url: string): string {
   return url.replace(/[;&|`$(){}[\]]/g, '');
 }
 
+// Generate random session data to avoid detection
+function generateRandomSession() {
+  const userAgents = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:123.0) Gecko/20100101 Firefox/123.0',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2.1 Safari/605.1.15',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1'
+  ];
+  
+  const referers = [
+    'https://www.google.com/',
+    'https://www.bing.com/',
+    'https://duckduckgo.com/',
+    'https://www.youtube.com/',
+    'https://music.youtube.com/'
+  ];
+  
+  return {
+    userAgent: userAgents[Math.floor(Math.random() * userAgents.length)],
+    referer: referers[Math.floor(Math.random() * referers.length)]
+  };
+}
+
 async function fetchMediaInfo(url: string): Promise<any> {
   const sanitizedUrl = sanitizeUrl(url);
   
-  // First attempt with most aggressive bot bypass
+  // Try different URL formats first
+  const urlVariants = [
+    sanitizedUrl,
+    sanitizedUrl.replace('youtube.com', 'youtu.be'),
+    sanitizedUrl.replace('youtu.be', 'youtube.com')
+  ].filter((url, index, self) => self.indexOf(url) === index); // Remove duplicates
+  
+  for (const urlVariant of urlVariants) {
+    try {
+      const result = await tryMultipleExtractionMethods(urlVariant);
+      return result;
+    } catch (error) {
+      console.log(`URL variant ${urlVariant} failed:`, error instanceof Error ? error.message : 'Unknown error');
+    }
+  }
+  
+  throw new Error('All URL variants and extraction methods failed');
+}
+
+async function tryMultipleExtractionMethods(url: string): Promise<any> {
+  const session = generateRandomSession();
+  
   const configs = [
-    // Config 1: Full bot bypass with cookies and headers
+    // Method 1: Aggressive bypass with randomized session
     [
       '--dump-json',
       '--no-warnings',
       '--no-playlist',
-      '--format-sort', 'res,ext:mp4:m4a',
       '--no-check-certificate',
-      '--cookies', 'server/yt-dlp-cookies.txt',
-      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      '--add-header', 'Accept-Language:en-US,en;q=0.9',
-      '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+      '--user-agent', session.userAgent,
+      '--add-header', 'Accept-Language:en-US,en;q=0.9,es;q=0.8',
+      '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       '--add-header', 'Accept-Encoding:gzip, deflate, br',
-      '--add-header', 'Referer:https://www.google.com/',
-      '--extractor-retries', '15',
-      '--fragment-retries', '15',
-      '--retry-sleep', 'exp=2:30',
-      '--sleep-interval', '5',
-      '--max-sleep-interval', '60',
+      '--add-header', `Referer:${session.referer}`,
+      '--add-header', 'DNT:1',
+      '--add-header', 'Upgrade-Insecure-Requests:1',
+      '--add-header', 'Sec-Fetch-Dest:document',
+      '--add-header', 'Sec-Fetch-Mode:navigate',
+      '--add-header', 'Sec-Fetch-Site:cross-site',
+      '--add-header', 'Sec-Fetch-User:?1',
+      '--extractor-retries', '25',
+      '--fragment-retries', '25',
+      '--retry-sleep', 'exp=3:60',
+      '--sleep-interval', '10',
+      '--max-sleep-interval', '120',
       '--force-ipv4',
       '--geo-bypass',
       '--geo-bypass-country', 'US',
       '--ignore-errors',
+      '--no-abort-on-unavailable-fragment',
       '--extractor-args', 'youtube:skip=dash,hls',
       '--extractor-args', 'youtube:player_skip=configs,webpage',
-      sanitizedUrl
+      '--extractor-args', 'youtube:player_client=web',
+      url
     ],
-    // Config 2: Mobile fallback
+    // Method 2: TV client bypass
     [
       '--dump-json',
       '--no-warnings',
       '--no-playlist',
-      '--user-agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
-      '--extractor-retries', '20',
-      '--retry-sleep', 'linear=5:120',
-      '--sleep-interval', '10',
+      '--user-agent', 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/6.0 TV Safari/537.36',
+      '--extractor-args', 'youtube:player_client=tv_embedded',
+      '--extractor-retries', '30',
+      '--retry-sleep', 'linear=10:180',
+      '--sleep-interval', '15',
       '--force-ipv4',
       '--ignore-errors',
-      sanitizedUrl
+      url
+    ],
+    // Method 3: Android client bypass
+    [
+      '--dump-json',
+      '--no-warnings',
+      '--no-playlist',
+      '--user-agent', 'com.google.android.youtube/19.09.37 (Linux; U; Android 13; US) gzip',
+      '--extractor-args', 'youtube:player_client=android',
+      '--extractor-retries', '35',
+      '--retry-sleep', 'exp=5:120',
+      '--sleep-interval', '20',
+      '--ignore-errors',
+      url
+    ],
+    // Method 4: iOS client bypass
+    [
+      '--dump-json',
+      '--no-warnings', 
+      '--no-playlist',
+      '--user-agent', 'com.google.ios.youtube/19.09.3 (iPhone16,2; U; CPU iOS 17_2_1 like Mac OS X;)',
+      '--extractor-args', 'youtube:player_client=ios',
+      '--extractor-retries', '40',
+      '--retry-sleep', 'linear=15:300',
+      '--sleep-interval', '25',
+      '--ignore-errors',
+      url
     ]
   ];
   
   for (let i = 0; i < configs.length; i++) {
     try {
+      console.log(`Trying extraction method ${i + 1}/4...`);
       const result = await tryExtraction(configs[i]);
+      console.log(`Extraction method ${i + 1} succeeded!`);
       return result;
     } catch (error) {
-      console.log(`Extraction attempt ${i + 1} failed:`, error instanceof Error ? error.message : 'Unknown error');
-      if (i === configs.length - 1) {
-        throw error;
+      console.log(`Extraction method ${i + 1} failed:`, error instanceof Error ? error.message : 'Unknown error');
+      if (i < configs.length - 1) {
+        // Progressive delay between attempts
+        const delay = (i + 1) * 15000; // 15s, 30s, 45s delays
+        console.log(`Waiting ${delay/1000}s before next attempt...`);
+        await new Promise(resolve => setTimeout(resolve, delay));
       }
-      // Wait before next attempt
-      await new Promise(resolve => setTimeout(resolve, 5000));
     }
   }
   
@@ -115,11 +196,11 @@ async function tryExtraction(config: string[]): Promise<any> {
       reject(new Error(`yt-dlp error: ${err.message}`));
     });
 
-    // Set timeout
+    // Extended timeout for complex extractions
     setTimeout(() => {
       ytdlp.kill();
       reject(new Error('Request timeout'));
-    }, 30000);
+    }, 180000); // 3 minutes timeout
   });
 }
 
@@ -281,137 +362,102 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const sanitizedUrl = sanitizeUrl(videoUrl);
       
-      // Get media info first to get title for filename
-      const infoProcess = spawn('yt-dlp', [
-        '--dump-json',
+      // Get media info using the same advanced bypass methods
+      let mediaInfo;
+      try {
+        mediaInfo = await fetchMediaInfo(sanitizedUrl);
+      } catch (error) {
+        return res.status(400).json({ 
+          success: false, 
+          error: "Failed to get media info: " + (error instanceof Error ? error.message : 'Unknown error')
+        });
+      }
+      
+      const title = mediaInfo.title || 'download';
+      const ext = mediaInfo.formats?.find((f: any) => f.format_id === formatId)?.ext || 'mp4';
+      
+      // Now get the direct download URL using advanced bypass
+      const session = generateRandomSession();
+      const ytdlp = spawn('yt-dlp', [
+        '--get-url',
+        '--format', formatId,
         '--no-warnings',
-        '--no-playlist',
-        '--cookies', 'server/yt-dlp-cookies.txt',
-        '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        '--user-agent', session.userAgent,
         '--add-header', 'Accept-Language:en-US,en;q=0.9',
         '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
         '--add-header', 'Accept-Encoding:gzip, deflate, br',
+        '--add-header', `Referer:${session.referer}`,
         '--add-header', 'DNT:1',
         '--add-header', 'Sec-Fetch-Dest:document',
         '--add-header', 'Sec-Fetch-Mode:navigate',
-        '--add-header', 'Sec-Fetch-Site:none',
+        '--add-header', 'Sec-Fetch-Site:cross-site',
         '--add-header', 'Sec-Fetch-User:?1',
-        '--extractor-retries', '10',
-        '--retry-sleep', 'exp=1:15',
+        '--extractor-retries', '25',
+        '--retry-sleep', 'exp=3:60',
         '--force-ipv4',
         '--geo-bypass',
         '--geo-bypass-country', 'US',
         '--ignore-errors',
-        '--extractor-args', 'youtube:skip=dash,hls',
-        '--extractor-args', 'youtube:player_skip=configs,webpage',
+        '--extractor-args', 'youtube:player_client=web',
         sanitizedUrl
       ]);
+      
+      let directUrl = '';
+      let error = '';
 
-      let infoData = '';
-      infoProcess.stdout.on('data', (chunk) => {
-        infoData += chunk.toString();
+      ytdlp.stdout.on('data', (chunk) => {
+        directUrl += chunk.toString();
       });
 
-      infoProcess.on('close', (code) => {
-        if (code === 0) {
+      ytdlp.stderr.on('data', (chunk) => {
+        error += chunk.toString();
+      });
+
+      ytdlp.on('close', async (urlCode) => {
+        if (urlCode === 0 && directUrl.trim()) {
           try {
-            const info = JSON.parse(infoData);
-            const title = info.title || 'download';
-            const ext = info.formats?.find((f: any) => f.format_id === formatId)?.ext || 'mp4';
-            
-            // Now get the direct download URL
-            const ytdlp = spawn('yt-dlp', [
-              '--get-url',
-              '--format', formatId,
-              '--no-warnings',
-              '--cookies', 'server/yt-dlp-cookies.txt',
-              '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-              '--add-header', 'Accept-Language:en-US,en;q=0.9',
-              '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-              '--add-header', 'Accept-Encoding:gzip, deflate, br',
-              '--add-header', 'DNT:1',
-              '--add-header', 'Sec-Fetch-Dest:document',
-              '--add-header', 'Sec-Fetch-Mode:navigate',
-              '--add-header', 'Sec-Fetch-Site:none',
-              '--add-header', 'Sec-Fetch-User:?1',
-              '--extractor-retries', '10',
-              '--retry-sleep', 'exp=1:15',
-              '--force-ipv4',
-              '--geo-bypass',
-              '--geo-bypass-country', 'US',
-              '--ignore-errors',
-              '--extractor-args', 'youtube:skip=dash,hls',
-              '--extractor-args', 'youtube:player_skip=configs,webpage',
-              sanitizedUrl
-            ]);
-
-            let directUrl = '';
-            let error = '';
-
-            ytdlp.stdout.on('data', (chunk) => {
-              directUrl += chunk.toString();
-            });
-
-            ytdlp.stderr.on('data', (chunk) => {
-              error += chunk.toString();
-            });
-
-            ytdlp.on('close', async (urlCode) => {
-              if (urlCode === 0 && directUrl.trim()) {
-                try {
-                  // Fetch and stream the content
-                  const fetch = (await import('node-fetch')).default;
-                  const response = await fetch(directUrl.trim(), {
-                    headers: {
-                      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-                    }
-                  });
-
-                  if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}`);
-                  }
-
-                  // Set headers for download
-                  const filename = `${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}.${ext}`;
-                  res.setHeader('Content-Type', 'application/octet-stream');
-                  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-                  res.setHeader('Cache-Control', 'no-cache');
-                  
-                  if (response.headers.get('content-length')) {
-                    res.setHeader('Content-Length', response.headers.get('content-length')!);
-                  }
-
-                  // Stream the response
-                  response.body?.pipe(res);
-                } catch (streamError) {
-                  console.error('Streaming error:', streamError);
-                  res.status(500).json({ 
-                    success: false, 
-                    error: "Failed to stream content" 
-                  });
-                }
-              } else {
-                console.error('yt-dlp URL fetch failed:', error);
-                res.status(400).json({ 
-                  success: false, 
-                  error: error || "Failed to get download URL" 
-                });
+            // Fetch and stream the content
+            const fetch = (await import('node-fetch')).default;
+            const response = await fetch(directUrl.trim(), {
+              headers: {
+                'User-Agent': session.userAgent,
+                'Referer': session.referer
               }
             });
-          } catch (parseError) {
-            console.error('JSON parse error:', parseError);
+
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+
+            // Set headers for download
+            const filename = `${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}.${ext}`;
+            res.setHeader('Content-Type', 'application/octet-stream');
+            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+            res.setHeader('Cache-Control', 'no-cache');
+            
+            if (response.headers.get('content-length')) {
+              res.setHeader('Content-Length', response.headers.get('content-length')!);
+            }
+
+            // Stream the response
+            response.body?.pipe(res);
+          } catch (streamError) {
+            console.error('Streaming error:', streamError);
             res.status(500).json({ 
               success: false, 
-              error: "Failed to parse media info" 
+              error: "Failed to stream content" 
             });
           }
         } else {
+          console.error('yt-dlp URL fetch failed:', error);
           res.status(400).json({ 
             success: false, 
-            error: "Failed to get media info" 
+            error: error || "Failed to get download URL" 
           });
         }
       });
+
+      // This code block was replaced with the above implementation
 
     } catch (error) {
       console.error("Download error:", error);
