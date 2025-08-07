@@ -204,6 +204,109 @@ async function tryExtraction(config: string[]): Promise<any> {
   });
 }
 
+async function getDirectDownloadUrl(url: string, formatId: string): Promise<string | null> {
+  const session = generateRandomSession();
+  
+  const configs = [
+    // Method 1: Android client (this one worked for fetching)
+    [
+      '--get-url',
+      '--format', formatId,
+      '--no-warnings',
+      '--user-agent', 'com.google.android.youtube/19.09.37 (Linux; U; Android 13; US) gzip',
+      '--extractor-args', 'youtube:player_client=android',
+      '--extractor-retries', '35',
+      '--retry-sleep', 'exp=5:120',
+      '--sleep-interval', '20',
+      '--ignore-errors',
+      url
+    ],
+    // Method 2: iOS client fallback
+    [
+      '--get-url',
+      '--format', formatId,
+      '--no-warnings', 
+      '--user-agent', 'com.google.ios.youtube/19.09.3 (iPhone16,2; U; CPU iOS 17_2_1 like Mac OS X;)',
+      '--extractor-args', 'youtube:player_client=ios',
+      '--extractor-retries', '40',
+      '--retry-sleep', 'linear=15:300',
+      '--sleep-interval', '25',
+      '--ignore-errors',
+      url
+    ],
+    // Method 3: TV client
+    [
+      '--get-url',
+      '--format', formatId,
+      '--no-warnings',
+      '--user-agent', 'Mozilla/5.0 (SMART-TV; LINUX; Tizen 6.0) AppleWebKit/537.36 (KHTML, like Gecko) Version/6.0 TV Safari/537.36',
+      '--extractor-args', 'youtube:player_client=tv_embedded',
+      '--extractor-retries', '30',
+      '--retry-sleep', 'linear=10:180',
+      '--sleep-interval', '15',
+      '--force-ipv4',
+      '--ignore-errors',
+      url
+    ]
+  ];
+  
+  for (let i = 0; i < configs.length; i++) {
+    try {
+      console.log(`Trying download URL extraction method ${i + 1}/3...`);
+      const directUrl = await tryDirectUrlExtraction(configs[i]);
+      if (directUrl && directUrl.trim()) {
+        console.log(`Download URL extraction method ${i + 1} succeeded!`);
+        return directUrl.trim();
+      }
+    } catch (error) {
+      console.log(`Download URL extraction method ${i + 1} failed:`, error instanceof Error ? error.message : 'Unknown error');
+      if (i < configs.length - 1) {
+        // Wait before next attempt
+        const delay = (i + 1) * 10000; // 10s, 20s delays
+        console.log(`Waiting ${delay/1000}s before next download attempt...`);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+  }
+  
+  return null;
+}
+
+async function tryDirectUrlExtraction(config: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const ytdlp = spawn('yt-dlp', config);
+
+    let data = '';
+    let error = '';
+
+    ytdlp.stdout.on('data', (chunk) => {
+      data += chunk.toString();
+    });
+
+    ytdlp.stderr.on('data', (chunk) => {
+      error += chunk.toString();
+    });
+
+    ytdlp.on('close', (code) => {
+      if (code === 0 && data.trim()) {
+        resolve(data.trim());
+      } else {
+        reject(new Error(error || 'Failed to get direct URL'));
+      }
+    });
+
+    ytdlp.on('error', (err) => {
+      reject(new Error(`yt-dlp error: ${err.message}`));
+    });
+
+    // Timeout for URL extraction
+    setTimeout(() => {
+      ytdlp.kill();
+      reject(new Error('URL extraction timeout'));
+    }, 120000); // 2 minutes timeout
+  });
+}
+
 function processFormats(formats: any[]): any[] {
   return formats
     .filter(format => {
@@ -374,88 +477,63 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       const title = mediaInfo.title || 'download';
-      const ext = mediaInfo.formats?.find((f: any) => f.format_id === formatId)?.ext || 'mp4';
+      const requestedFormat = mediaInfo.formats?.find((f: any) => f.format_id === formatId);
       
-      // Now get the direct download URL using advanced bypass
-      const session = generateRandomSession();
-      const ytdlp = spawn('yt-dlp', [
-        '--get-url',
-        '--format', formatId,
-        '--no-warnings',
-        '--user-agent', session.userAgent,
-        '--add-header', 'Accept-Language:en-US,en;q=0.9',
-        '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
-        '--add-header', 'Accept-Encoding:gzip, deflate, br',
-        '--add-header', `Referer:${session.referer}`,
-        '--add-header', 'DNT:1',
-        '--add-header', 'Sec-Fetch-Dest:document',
-        '--add-header', 'Sec-Fetch-Mode:navigate',
-        '--add-header', 'Sec-Fetch-Site:cross-site',
-        '--add-header', 'Sec-Fetch-User:?1',
-        '--extractor-retries', '25',
-        '--retry-sleep', 'exp=3:60',
-        '--force-ipv4',
-        '--geo-bypass',
-        '--geo-bypass-country', 'US',
-        '--ignore-errors',
-        '--extractor-args', 'youtube:player_client=web',
-        sanitizedUrl
-      ]);
+      if (!requestedFormat) {
+        return res.status(400).json({ 
+          success: false, 
+          error: `Format ${formatId} not available. Available formats: ${mediaInfo.formats?.map((f: any) => f.format_id).join(', ')}`
+        });
+      }
       
-      let directUrl = '';
-      let error = '';
-
-      ytdlp.stdout.on('data', (chunk) => {
-        directUrl += chunk.toString();
-      });
-
-      ytdlp.stderr.on('data', (chunk) => {
-        error += chunk.toString();
-      });
-
-      ytdlp.on('close', async (urlCode) => {
-        if (urlCode === 0 && directUrl.trim()) {
-          try {
-            // Fetch and stream the content
-            const fetch = (await import('node-fetch')).default;
-            const response = await fetch(directUrl.trim(), {
-              headers: {
-                'User-Agent': session.userAgent,
-                'Referer': session.referer
-              }
-            });
-
-            if (!response.ok) {
-              throw new Error(`HTTP ${response.status}`);
-            }
-
-            // Set headers for download
-            const filename = `${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}.${ext}`;
-            res.setHeader('Content-Type', 'application/octet-stream');
-            res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-            res.setHeader('Cache-Control', 'no-cache');
-            
-            if (response.headers.get('content-length')) {
-              res.setHeader('Content-Length', response.headers.get('content-length')!);
-            }
-
-            // Stream the response
-            response.body?.pipe(res);
-          } catch (streamError) {
-            console.error('Streaming error:', streamError);
-            res.status(500).json({ 
-              success: false, 
-              error: "Failed to stream content" 
-            });
-          }
-        } else {
-          console.error('yt-dlp URL fetch failed:', error);
-          res.status(400).json({ 
+      const ext = requestedFormat.ext || 'mp4';
+      
+      // Try to get the direct download URL using multiple methods
+      try {
+        const directUrl = await getDirectDownloadUrl(sanitizedUrl, formatId);
+        
+        if (!directUrl) {
+          return res.status(400).json({ 
             success: false, 
-            error: error || "Failed to get download URL" 
+            error: "Could not generate download URL"
           });
         }
-      });
+        
+        // Fetch and stream the content
+        const fetch = (await import('node-fetch')).default;
+        const session = generateRandomSession();
+        const response = await fetch(directUrl, {
+          headers: {
+            'User-Agent': session.userAgent,
+            'Referer': session.referer
+          }
+        });
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        // Set headers for download
+        const filename = `${title.replace(/[^a-zA-Z0-9\s]/g, '').substring(0, 50)}.${ext}`;
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.setHeader('Cache-Control', 'no-cache');
+        
+        if (response.headers.get('content-length')) {
+          res.setHeader('Content-Length', response.headers.get('content-length')!);
+        }
+
+        // Stream the response
+        response.body?.pipe(res);
+        
+      } catch (downloadError) {
+        console.error('Download error:', downloadError);
+        res.status(500).json({ 
+          success: false, 
+          error: "Failed to download: " + (downloadError instanceof Error ? downloadError.message : 'Unknown error')
+        });
+      }
+      // This code block was replaced with the new implementation above
 
       // This code block was replaced with the above implementation
 
