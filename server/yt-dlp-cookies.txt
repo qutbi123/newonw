@@ -1,0 +1,10 @@
+# Netscape HTTP Cookie File
+# This is a generated file! Do not edit.
+
+# YouTube cookies to bypass bot detection
+.youtube.com	TRUE	/	FALSE	0	VISITOR_INFO1_LIVE	fqLjS2HDtJg
+.youtube.com	TRUE	/	FALSE	0	CONSENT	PENDING+987
+.youtube.com	TRUE	/	FALSE	0	__Secure-3PSID	
+.youtube.com	TRUE	/	FALSE	0	LOGIN_INFO	
+.youtube.com	TRUE	/	FALSE	0	PREF	f1=50000000&f6=40000000&hl=en&al=en
+.youtube.com	TRUE	/	FALSE	0	GPS	1

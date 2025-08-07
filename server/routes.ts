@@ -21,24 +21,71 @@ function sanitizeUrl(url: string): string {
 }
 
 async function fetchMediaInfo(url: string): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const sanitizedUrl = sanitizeUrl(url);
-    
-    const ytdlp = spawn('yt-dlp', [
+  const sanitizedUrl = sanitizeUrl(url);
+  
+  // First attempt with most aggressive bot bypass
+  const configs = [
+    // Config 1: Full bot bypass with cookies and headers
+    [
       '--dump-json',
       '--no-warnings',
       '--no-playlist',
       '--format-sort', 'res,ext:mp4:m4a',
       '--no-check-certificate',
-      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      '--cookies', 'server/yt-dlp-cookies.txt',
+      '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       '--add-header', 'Accept-Language:en-US,en;q=0.9',
-      '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      '--extractor-retries', '3',
-      '--retry-sleep', '1',
-      '--sleep-interval', '1',
-      '--max-sleep-interval', '5',
+      '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+      '--add-header', 'Accept-Encoding:gzip, deflate, br',
+      '--add-header', 'Referer:https://www.google.com/',
+      '--extractor-retries', '15',
+      '--fragment-retries', '15',
+      '--retry-sleep', 'exp=2:30',
+      '--sleep-interval', '5',
+      '--max-sleep-interval', '60',
+      '--force-ipv4',
+      '--geo-bypass',
+      '--geo-bypass-country', 'US',
+      '--ignore-errors',
+      '--extractor-args', 'youtube:skip=dash,hls',
+      '--extractor-args', 'youtube:player_skip=configs,webpage',
       sanitizedUrl
-    ]);
+    ],
+    // Config 2: Mobile fallback
+    [
+      '--dump-json',
+      '--no-warnings',
+      '--no-playlist',
+      '--user-agent', 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1',
+      '--extractor-retries', '20',
+      '--retry-sleep', 'linear=5:120',
+      '--sleep-interval', '10',
+      '--force-ipv4',
+      '--ignore-errors',
+      sanitizedUrl
+    ]
+  ];
+  
+  for (let i = 0; i < configs.length; i++) {
+    try {
+      const result = await tryExtraction(configs[i]);
+      return result;
+    } catch (error) {
+      console.log(`Extraction attempt ${i + 1} failed:`, error instanceof Error ? error.message : 'Unknown error');
+      if (i === configs.length - 1) {
+        throw error;
+      }
+      // Wait before next attempt
+      await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+  }
+  
+  throw new Error('All extraction methods failed');
+}
+
+async function tryExtraction(config: string[]): Promise<any> {
+  return new Promise((resolve, reject) => {
+    const ytdlp = spawn('yt-dlp', config);
 
     let data = '';
     let error = '';
@@ -239,10 +286,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
         '--dump-json',
         '--no-warnings',
         '--no-playlist',
-        '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        '--cookies', 'server/yt-dlp-cookies.txt',
+        '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
         '--add-header', 'Accept-Language:en-US,en;q=0.9',
-        '--extractor-retries', '3',
-        '--retry-sleep', '1',
+        '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+        '--add-header', 'Accept-Encoding:gzip, deflate, br',
+        '--add-header', 'DNT:1',
+        '--add-header', 'Sec-Fetch-Dest:document',
+        '--add-header', 'Sec-Fetch-Mode:navigate',
+        '--add-header', 'Sec-Fetch-Site:none',
+        '--add-header', 'Sec-Fetch-User:?1',
+        '--extractor-retries', '10',
+        '--retry-sleep', 'exp=1:15',
+        '--force-ipv4',
+        '--geo-bypass',
+        '--geo-bypass-country', 'US',
+        '--ignore-errors',
+        '--extractor-args', 'youtube:skip=dash,hls',
+        '--extractor-args', 'youtube:player_skip=configs,webpage',
         sanitizedUrl
       ]);
 
@@ -263,10 +324,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
               '--get-url',
               '--format', formatId,
               '--no-warnings',
-              '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              '--cookies', 'server/yt-dlp-cookies.txt',
+              '--user-agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
               '--add-header', 'Accept-Language:en-US,en;q=0.9',
-              '--extractor-retries', '3',
-              '--retry-sleep', '1',
+              '--add-header', 'Accept:text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8',
+              '--add-header', 'Accept-Encoding:gzip, deflate, br',
+              '--add-header', 'DNT:1',
+              '--add-header', 'Sec-Fetch-Dest:document',
+              '--add-header', 'Sec-Fetch-Mode:navigate',
+              '--add-header', 'Sec-Fetch-Site:none',
+              '--add-header', 'Sec-Fetch-User:?1',
+              '--extractor-retries', '10',
+              '--retry-sleep', 'exp=1:15',
+              '--force-ipv4',
+              '--geo-bypass',
+              '--geo-bypass-country', 'US',
+              '--ignore-errors',
+              '--extractor-args', 'youtube:skip=dash,hls',
+              '--extractor-args', 'youtube:player_skip=configs,webpage',
               sanitizedUrl
             ]);
 
