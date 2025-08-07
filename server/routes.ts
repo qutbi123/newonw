@@ -386,8 +386,29 @@ function processFormats(formats: any[]): any[] {
   videoOnlyFormats.sort((a, b) => (b.height || 0) - (a.height || 0));
   audioOnlyFormats.sort((a, b) => (b.tbr || b.abr || 0) - (a.tbr || a.abr || 0));
   
-  // Return combined formats first (preferred), then audio-only, then video-only
-  return [...combinedFormats, ...audioOnlyFormats, ...videoOnlyFormats];
+  // Limit to max 5 video+audio formats but ensure variety in quality levels
+  const maxVideoAudioFormats = 5;
+  const selectedCombinedFormats = [];
+  const qualityLevels = new Set();
+  
+  // First pass: get different quality levels
+  for (const format of combinedFormats) {
+    const quality = format.height || 0;
+    if (selectedCombinedFormats.length < maxVideoAudioFormats && !qualityLevels.has(quality)) {
+      selectedCombinedFormats.push(format);
+      qualityLevels.add(quality);
+    }
+  }
+  
+  // Second pass: fill remaining slots with any remaining formats
+  for (const format of combinedFormats) {
+    if (selectedCombinedFormats.length < maxVideoAudioFormats && !selectedCombinedFormats.includes(format)) {
+      selectedCombinedFormats.push(format);
+    }
+  }
+  
+  // Return selected combined formats first, then audio-only, then video-only
+  return [...selectedCombinedFormats, ...audioOnlyFormats, ...videoOnlyFormats];
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {

@@ -131,20 +131,35 @@ export function DownloadInterface() {
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       {/* URL Input Section */}
-      <Card className="shadow-xl">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl font-bold">Paste Your Video URL</CardTitle>
-          <p className="text-muted-foreground">Support for all major platforms - just paste and download</p>
+      <Card className="shadow-2xl border-0 bg-gradient-to-br from-blue-50 via-white to-purple-50 dark:from-gray-900 dark:via-gray-800 dark:to-purple-900">
+        <CardHeader className="text-center relative overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-r from-blue-400/10 via-purple-400/10 to-pink-400/10 dark:from-blue-600/20 dark:via-purple-600/20 dark:to-pink-600/20"></div>
+          <div className="relative z-10">
+            <div className="mx-auto w-20 h-20 mb-4 rounded-full bg-gradient-to-r from-blue-500 to-purple-600 flex items-center justify-center shadow-lg">
+              <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 4v16l13-8L7 4z" />
+              </svg>
+            </div>
+            <CardTitle className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">🎬 QutbiDownloader</CardTitle>
+            <p className="text-muted-foreground text-lg mt-2">🌟 Universal Media Downloader - Support for all major platforms</p>
+            <div className="flex justify-center items-center gap-4 mt-4 opacity-75">
+              <span className="text-red-500 text-2xl">📺</span>
+              <span className="text-purple-500 text-2xl">📸</span>
+              <span className="text-blue-500 text-2xl">🎵</span>
+              <span className="text-green-500 text-2xl">🎬</span>
+              <span className="text-pink-500 text-2xl">📱</span>
+            </div>
+          </div>
         </CardHeader>
         <CardContent className="space-y-6">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="relative">
               <Input
                 type="url"
-                placeholder="https://www.youtube.com/watch?v=example or any supported platform URL..."
+                placeholder="🔗 Paste your video URL here (YouTube, Instagram, TikTok, Facebook, Twitter, Vimeo)..."
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                className="pr-12 h-12 text-lg"
+                className="pr-12 h-14 text-lg border-2 bg-white/50 backdrop-blur-sm dark:bg-gray-800/50 shadow-lg focus:shadow-xl transition-all duration-300"
                 disabled={fetchMutation.isPending}
               />
               <Button
@@ -163,17 +178,17 @@ export function DownloadInterface() {
               <Button
                 type="submit"
                 disabled={fetchMutation.isPending || !url.trim()}
-                className="flex-1 h-12 text-lg font-semibold bg-gradient-to-r from-primary to-blue-600 hover:from-primary/90 hover:to-blue-600/90"
+                className="flex-1 h-14 text-lg font-semibold bg-gradient-to-r from-blue-500 to-purple-600 hover:from-blue-600 hover:to-purple-700 shadow-lg hover:shadow-xl transform hover:scale-105 transition-all duration-300"
               >
                 {fetchMutation.isPending ? (
                   <>
-                    <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                    Fetching...
+                    <Loader2 className="w-6 h-6 mr-3 animate-spin" />
+                    ✨ Analyzing Video...
                   </>
                 ) : (
                   <>
-                    <Download className="w-5 h-5 mr-2" />
-                    Fetch Media Options
+                    <Download className="w-6 h-6 mr-3" />
+                    🚀 Get Download Options
                   </>
                 )}
               </Button>
